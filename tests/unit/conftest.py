@@ -55,11 +55,11 @@ class FakeRepository:
         total = len(results)
         return total, results[offset : offset + limit]
 
-    async def get(self, external_id):
-        return next(
-            (doc for doc in self.documents if doc["id"] == external_id),
-            None,
-        )
+    async def get(self, identifier: str):
+        found = next((doc for doc in self.documents if doc["id"] == identifier), None)
+        if found is None:
+            found = next((doc for doc in self.documents if doc.get("spdx_id") == identifier), None)
+        return found
 
 
 class FakeQueue:

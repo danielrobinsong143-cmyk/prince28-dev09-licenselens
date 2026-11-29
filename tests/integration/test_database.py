@@ -14,8 +14,22 @@ from licenselens.db.repository import DocumentRepository
 from licenselens.db.session import make_engine, make_sessionmaker
 
 ROWS = [
-    {"id": "001", "title": "Alpha", "kind": "circular", "year": 2024, "tags": ["a", "b"]},
-    {"id": "002", "title": "Beta", "kind": "guideline", "year": 2025, "tags": ["b"]},
+    {
+        "id": "001",
+        "title": "Alpha",
+        "spdx_id": "MIT",
+        "kind": "circular",
+        "year": 2024,
+        "tags": ["a", "b"],
+    },
+    {
+        "id": "002",
+        "title": "Beta",
+        "spdx_id": "Apache-2.0",
+        "kind": "guideline",
+        "year": 2025,
+        "tags": ["b"],
+    },
     {"id": "003", "title": "Gamma", "kind": "circular", "year": 2025, "tags": []},
 ]
 
@@ -85,8 +99,36 @@ async def test_repository_filters(seeded, filters, expected):
 def test_api_against_real_database(seeded):
     with TestClient(create_app(seeded)) as client:
         assert client.get("/ready").json()["checks"]["database"] is True
+        # Retrieval by external_id
+        assert client.get("/v1/documents/001").json()["id"] == "001"
         assert client.get("/v1/documents/002").json()["title"] == "Beta"
+        # Retrieval by spdx_id
+        assert client.get("/v1/documents/MIT").json()["id"] == "001"
+        assert client.get("/v1/documents/Apache-2.0").json()["id"] == "002"
+        # Non-existent returns 404
+        assert client.get("/v1/documents/nonexistent").status_code == 404
         assert client.get("/v1/documents", params={"q": "gamm"}).json()["total"] == 1
+
+
+async def test_document_repository_get_by_external_and_spdx_id(seeded):
+    engine = make_engine(seeded)
+    async with make_sessionmaker(engine)() as session:
+        repo = DocumentRepository(session)
+        # by external_id
+        doc_by_ext = await repo.get("001")
+        assert doc_by_ext is not None
+        assert doc_by_ext["id"] == "001"
+        assert doc_by_ext["spdx_id"] == "MIT"
+
+        # by spdx_id
+        doc_by_spdx = await repo.get("MIT")
+        assert doc_by_spdx is not None
+        assert doc_by_spdx["id"] == "001"
+        assert doc_by_spdx["title"] == "Alpha"
+
+        # missing returns None
+        assert await repo.get("nonexistent") is None
+    await engine.dispose()
 
 
 def test_loader_is_idempotent(database_url, tmp_path):
