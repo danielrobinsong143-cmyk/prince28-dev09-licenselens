@@ -1,4 +1,8 @@
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
+
+from licenselens.db.repository import DocumentRepository
 
 
 def test_health_endpoint(client):
@@ -96,7 +100,22 @@ def test_get_document_found(client):
     response = client.get("/v1/documents/001")
 
     assert response.status_code == 200
+    assert response.json()["id"] == "001"
     assert response.json()["spdx_id"] == "MIT"
+
+
+def test_get_document_by_spdx_id(client):
+    response = client.get("/v1/documents/MIT")
+
+    assert response.status_code == 200
+    assert response.json()["id"] == "001"
+    assert response.json()["spdx_id"] == "MIT"
+
+    # Also test second record
+    response_apache = client.get("/v1/documents/Apache-2.0")
+    assert response_apache.status_code == 200
+    assert response_apache.json()["id"] == "002"
+    assert response_apache.json()["spdx_id"] == "Apache-2.0"
 
 
 def test_missing_document(client):
@@ -104,6 +123,63 @@ def test_missing_document(client):
 
     assert response.status_code == 404
     assert response.headers["content-type"].startswith("application/problem+json")
+
+
+@pytest.mark.asyncio
+async def test_document_repository_get_matches_external_id_first():
+    session = AsyncMock()
+    mock_doc = MagicMock()
+    mock_doc.external_id = "001"
+    mock_doc.metadata_ = {"spdx_id": "MIT"}
+    mock_doc.title = "MIT"
+    mock_doc.doc_type = "record"
+    mock_doc.source_url = None
+    mock_doc.licence = None
+    mock_doc.published_on = None
+    session.scalar.return_value = mock_doc
+
+    repo = DocumentRepository(session)
+    result = await repo.get("001")
+
+    assert result is not None
+    assert result["id"] == "001"
+    assert result["spdx_id"] == "MIT"
+    assert session.scalar.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_document_repository_get_fallback_to_spdx_id():
+    session = AsyncMock()
+    mock_doc = MagicMock()
+    mock_doc.external_id = "001"
+    mock_doc.metadata_ = {"spdx_id": "MIT"}
+    mock_doc.title = "MIT"
+    mock_doc.doc_type = "record"
+    mock_doc.source_url = None
+    mock_doc.licence = None
+    mock_doc.published_on = None
+    # First query on external_id returns None; second query on spdx_id returns mock_doc
+    session.scalar.side_effect = [None, mock_doc]
+
+    repo = DocumentRepository(session)
+    result = await repo.get("MIT")
+
+    assert result is not None
+    assert result["id"] == "001"
+    assert result["spdx_id"] == "MIT"
+    assert session.scalar.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_document_repository_get_missing_returns_none():
+    session = AsyncMock()
+    session.scalar.side_effect = [None, None]
+
+    repo = DocumentRepository(session)
+    result = await repo.get("nonexistent")
+
+    assert result is None
+    assert session.scalar.call_count == 2
 
 
 def test_invalid_limit(client):

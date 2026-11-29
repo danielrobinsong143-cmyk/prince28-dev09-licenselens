@@ -535,12 +535,14 @@ Daily breakdown:
 
 ## D09 - Prompt comparison
 
+<!-- prompts:start -->
 | Prompt version | Correct | Accuracy | Invalid replies | Average input tokens |
 |---|---:|---:|---:|---:|
 | classify_v1 | 11/20 | 55% | 1 | 113 |
 | classify_v2 | 19/20 | 95% | 0 | 258 |
 | classify_v3 | 18/20 | 90% | 1 | 366 |
 | classify_v4 | 20/20 | 100% | 0 | 322 |
+<!-- prompts:end -->
 
 ### Prompt comparison analysis
 
@@ -813,3 +815,20 @@ When the worker process was terminated mid-batch, items left in `running` status
   - Total: 20
 - **Deduplication & Item Integrity**: No new ingestion job was created, no completed items were reprocessed, and no items were re-enqueued into Redis.
 - **Verification Note**: Crash recovery was verified live against PostgreSQL. 10 of the 20 items failed due to processing and upstream LLM provider errors (rate limits, 503 service unavailable, timeouts, and circuit-breaker openings); crash recovery correctly resolved the interrupted state without falsely claiming all 20 succeeded.
+
+## Answer key
+
+Mapping the 10 real user questions from [docs/QUESTIONS.md](docs/QUESTIONS.md) to candidate corpus documents and pages for Week 3 retrieval evaluation:
+
+| # | Question | Document title | Page number | Note / Citation |
+|---|---|---|---|---|
+| 1 | What are the conditions of the Apache-2.0 licence? | `_licenses/apache-2.0.txt` | Page 3 | Section 4: conditions for reproduction and distribution (give notice, retain notices, include NOTICE file) |
+| 2 | What is the difference between GPL-2.0-only and GPL-2.0-or-later? | `GPL-2.0-only` / `GPL-2.0-or-later` | Page 13 | "How to Apply These Terms": specifying version 2 only vs. "either version 2 or (at your option) any later version" |
+| 3 | What does the AGPL require for software used over a network? | `_licenses/agpl-3.0.txt` | Page 11 | Section 13: Remote Network Interaction requires offering corresponding source code to network users |
+| 4 | Our closed-source SaaS uses packages under MIT, BSD-3-Clause, LGPL-2.1, MPL-2.0 and one AGPL-3.0 library. Which are fine, which add obligations, and which is a blocker? | `_licenses/agpl-3.0.txt` | Page 11 | AGPL-3.0 Section 13 is a network-copyleft blocker for closed SaaS; MIT/BSD are permissive; LGPL/MPL require isolation |
+| 5 | Compare MIT and Apache-2.0 for a startup's own open-source SDK. | `_licenses/mit.txt` / `_licenses/apache-2.0.txt` | Page 1 / Page 3 | MIT is short permissive; Apache-2.0 adds explicit patent grant (Sec. 3) and trademark restrictions (Sec. 6) |
+| 6 | Will our investor accept our licence report? | not in my corpus | - | Unanswerable business question; outside open-source legal text corpus (must refuse: "I don't know") |
+| 7 | Can I use an MIT-licensed library in my closed-source commercial application? | `_licenses/mit.txt` | Page 1 | Grants unrestricted permission to "use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies" |
+| 8 | What copyright and licence notices must we preserve when using Apache-2.0 dependencies? | `_licenses/apache-2.0.txt` | Page 3 | Section 4(a)-(d): retain copyright, patent, trademark notices, license copy, modification notices, NOTICE file |
+| 9 | If a dependency offers MIT OR Apache-2.0, can we choose either licence? | `_licenses/apache-2.0.txt` / `_licenses/mit.txt` | Page 1 / Page 1 | Dual licensing allows licensee to select either set of terms based on compatibility requirements |
+| 10 | What should we check before distributing software that contains LGPL-licensed libraries? | `_licenses/lgpl-3.0.txt` | Page 2 | Section 4: Combined Works conveying terms (relinking mechanism, source code for library or interface) |

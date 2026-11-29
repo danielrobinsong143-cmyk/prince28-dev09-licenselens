@@ -81,8 +81,12 @@ class DocumentRepository:
 
         return total or 0, [to_dict(doc) for doc in rows]
 
-    async def get(self, external_id: str) -> dict[str, Any] | None:
-        doc = await self.session.scalar(select(Document).where(Document.external_id == external_id))
+    async def get(self, identifier: str) -> dict[str, Any] | None:
+        doc = await self.session.scalar(select(Document).where(Document.external_id == identifier))
+        if doc is None:
+            doc = await self.session.scalar(
+                select(Document).where(Document.metadata_.contains({"spdx_id": identifier}))
+            )
         return to_dict(doc) if doc else None
 
     async def update_metadata(

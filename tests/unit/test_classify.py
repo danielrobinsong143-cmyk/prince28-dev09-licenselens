@@ -5,7 +5,7 @@ import pytest
 from licenselens.llm.classify import accuracy, build_messages, classify, find_leaks, parse_label
 from licenselens.llm.gateway import LLMResponse
 from licenselens.llm.prompts import latest, versions
-from scripts.compare_prompts import cache_key, load_testset, valid_cache_entry
+from scripts.compare_prompts import cache_key, load_testset, valid_cache_entry, write_table
 
 
 def test_prompt_router_parses_one_label_and_rejects_ambiguous_output():
@@ -100,3 +100,58 @@ def test_cache_entry_requires_a_known_classification_and_token_count():
     assert not valid_cache_entry({**valid, "tokens_in": -1})
     assert not valid_cache_entry({**valid, "tokens_in": "10"})
     assert not valid_cache_entry({**valid, "got": []})
+
+
+def test_write_table_replaces_only_between_markers(tmp_path: Path):
+    notes = tmp_path / "NOTES.md"
+    initial_content = (
+        "# Top Header\n\n"
+        "Preceding section content.\n\n"
+        "<!-- prompts:start -->\n"
+        "| Old Table |\n"
+        "<!-- prompts:end -->\n\n"
+        "### Subsequent section\n\n"
+        "Subsequent content that must be preserved.\n"
+    )
+    notes.write_text(initial_content, encoding="utf-8")
+
+    rows = [
+        {"version": "classify_v1", "correct": 11, "accuracy": 0.55, "invalid": 1, "tokens_in": 113},
+        {"version": "classify_v2", "correct": 19, "accuracy": 0.95, "invalid": 0, "tokens_in": 258},
+    ]
+
+    write_table(rows, 20, notes_path=notes)
+
+    updated = notes.read_text(encoding="utf-8")
+    assert "# Top Header" in updated
+    assert "Preceding section content." in updated
+    assert "<!-- prompts:start -->" in updated
+    assert "| classify_v1 | 11/20 | 55% | 1 | 113 |" in updated
+    assert "| classify_v2 | 19/20 | 95% | 0 | 258 |" in updated
+    assert "<!-- prompts:end -->" in updated
+    assert "### Subsequent section" in updated
+    assert "Subsequent content that must be preserved." in updated
+
+
+def test_write_table_raises_when_markers_missing(tmp_path: Path):
+    notes = tmp_path / "NOTES.md"
+    initial_content = "## D09 - Prompt comparison\n\n| Old Table |\n\n### Subsequent section\n"
+    notes.write_text(initial_content, encoding="utf-8")
+
+    rows = [
+        {"version": "classify_v1", "correct": 11, "accuracy": 0.55, "invalid": 1, "tokens_in": 113}
+    ]
+
+    with pytest.raises(
+        ValueError, match="markers '<!-- prompts:start -->' and '<!-- prompts:end -->' not found"
+    ):
+        write_table(rows, 20, notes_path=notes)
+
+    # Content must NOT be modified
+    assert notes.read_text(encoding="utf-8") == initial_content
+
+
+def test_write_table_raises_when_file_not_found(tmp_path: Path):
+    missing_file = tmp_path / "NONEXISTENT.md"
+    with pytest.raises(FileNotFoundError):
+        write_table([], 20, notes_path=missing_file)

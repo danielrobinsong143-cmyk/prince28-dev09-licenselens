@@ -62,10 +62,12 @@ def valid_cache_entry(entry, model: str | None = None) -> bool:
     )
 
 
-def write_table(rows, total):
+def write_table(rows, total, notes_path: Path = NOTES):
+    start_marker = "<!-- prompts:start -->"
+    end_marker = "<!-- prompts:end -->"
+
     table = [
-        "## D09 - Prompt comparison",
-        "",
+        start_marker,
         "| Prompt version | Correct | Accuracy | Invalid replies | Average input tokens |",
         "|---|---:|---:|---:|---:|",
     ]
@@ -77,17 +79,24 @@ def write_table(rows, total):
             f"| {row['tokens_in']} |"
         )
 
-    text = NOTES.read_text(encoding="utf-8") if NOTES.exists() else "# LicenseLens Notes\n"
+    table.append(end_marker)
+    block = "\n".join(table)
 
-    marker = "## D09 - Prompt comparison"
+    if not notes_path.exists():
+        raise FileNotFoundError(f"{notes_path} does not exist.")
 
-    if marker in text:
-        text = text[: text.index(marker)].rstrip() + "\n\n"
+    text = notes_path.read_text(encoding="utf-8")
 
-    NOTES.write_text(
-        text.rstrip() + "\n\n" + "\n".join(table) + "\n",
-        encoding="utf-8",
-    )
+    if start_marker not in text or end_marker not in text:
+        raise ValueError(
+            f"Cannot update {notes_path}: markers '{start_marker}' and '{end_marker}' not found. "
+            "Please add explicit markers to NOTES.md before updating."
+        )
+
+    start = text.index(start_marker)
+    end = text.index(end_marker) + len(end_marker)
+    new_text = text[:start] + block + text[end:]
+    notes_path.write_text(new_text, encoding="utf-8")
 
 
 async def run(args):
