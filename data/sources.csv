@@ -6,3 +6,4 @@
 # ScanCode data: CC-BY-4.0
 
 url,source,licence,title
+https://raw.githubusercontent.com/spdx/license-list-data/main/text/MIT.txt,spdx-text,CC0-1.0,MIT License (SPDX Plain Text)
