@@ -838,10 +838,10 @@ Mapping the 10 real user questions from [docs/QUESTIONS.md](docs/QUESTIONS.md) t
 <!-- chunks:start -->
 | | fixed | structure |
 |---|---|---|
-| Documents | 818 | 818 |
-| Chunks | 15,523 | 17,326 |
+| Documents | 818 | 819 |
+| Chunks | 15,523 | 17,327 |
 | Parents (bigger context) | 0 | 4,985 |
-| Tokens in all chunks | 6,028,296 | 5,163,433 |
+| Tokens in all chunks | 6,028,296 | 5,163,702 |
 | Smallest | 54 | 9 |
 | 10% are below | 389 | 137 |
 | Median | 398 | 333 |
@@ -852,7 +852,7 @@ Mapping the 10 real user questions from [docs/QUESTIONS.md](docs/QUESTIONS.md) t
 | Exact duplicates | 874 | 1,287 |
 | Document with most chunks | APL-1.0 (0%) | APL-1.0 (0%) |
 | of kind `list` | 0 | 35 |
-| of kind `text` | 15,523 | 17,291 |
+| of kind `text` | 15,523 | 17,292 |
 
 Chunk limit: 400 tokens. Histogram (tokens: chunks):
 
@@ -870,7 +870,7 @@ structure
        0-49 #                              207
       50-99 ##                             817
     100-199 ######                         2143
-    200-299 ###########                    3685
+    200-299 ###########                    3686
     300-399 ############################## 10109
     400-599 #                              361
     600-999                                4
