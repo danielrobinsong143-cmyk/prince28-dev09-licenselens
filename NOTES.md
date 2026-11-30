@@ -832,3 +832,73 @@ Mapping the 10 real user questions from [docs/QUESTIONS.md](docs/QUESTIONS.md) t
 | 8 | What copyright and licence notices must we preserve when using Apache-2.0 dependencies? | `_licenses/apache-2.0.txt` | Page 3 | Section 4(a)-(d): retain copyright, patent, trademark notices, license copy, modification notices, NOTICE file |
 | 9 | If a dependency offers MIT OR Apache-2.0, can we choose either licence? | `_licenses/apache-2.0.txt` / `_licenses/mit.txt` | Page 1 / Page 1 | Dual licensing allows licensee to select either set of terms based on compatibility requirements |
 | 10 | What should we check before distributing software that contains LGPL-licensed libraries? | `_licenses/lgpl-3.0.txt` | Page 2 | Section 4: Combined Works conveying terms (relinking mechanism, source code for library or interface) |
+
+## D11 · Chunking: two strategies
+
+<!-- chunks:start -->
+| | fixed | structure |
+|---|---|---|
+| Documents | 818 | 818 |
+| Chunks | 15,523 | 17,326 |
+| Parents (bigger context) | 0 | 4,985 |
+| Tokens in all chunks | 6,028,296 | 5,163,433 |
+| Smallest | 54 | 9 |
+| 10% are below | 389 | 137 |
+| Median | 398 | 333 |
+| 90% are below | 399 | 397 |
+| Largest | 400 | 744 |
+| Tiny (under 20 tokens) | 0 | 2 |
+| Over the limit | 0 | 317 |
+| Exact duplicates | 874 | 1,287 |
+| Document with most chunks | APL-1.0 (0%) | APL-1.0 (0%) |
+| of kind `list` | 0 | 35 |
+| of kind `text` | 15,523 | 17,291 |
+
+Chunk limit: 400 tokens. Histogram (tokens: chunks):
+
+```
+fixed
+       0-49                                0
+      50-99                                102
+    100-199                                218
+    200-299 #                              256
+    300-399 ############################## 14946
+    400-599                                1
+    600-999                                0
+      1000+                                0
+structure
+       0-49 #                              207
+      50-99 ##                             817
+    100-199 ######                         2143
+    200-299 ###########                    3685
+    300-399 ############################## 10109
+    400-599 #                              361
+    600-999                                4
+      1000+                                0
+```
+<!-- chunks:end -->
+
+### D11 · My decision
+
+Spot checks (5 per strategy, seed 11). For each: could it answer a question on its own?
+
+| # | Strategy | Document, page | Tokens | Makes sense alone? | Problem |
+|---|---|---|---:|---|---|
+| 1 | structure | CUA-OPL-1.0, page 36 | 390 | Partly | No heading; starts mid-content |
+| 2 | structure | RPL-1.5, page 24 | 226 | Partly | No heading; contains licence metadata |
+| 3 | structure | RPL-1.5, page 32 | 392 | Partly | No heading; starts mid-content |
+| 4 | structure | SHL-0.5, page 6 | 375 | Partly | No heading; starts mid-definition |
+| 5 | structure | ZPL-1.1, page 3 | 385 | Partly | No heading; ends with incomplete metadata |
+| 6 | fixed | GFDL-1.3-no-invariants-or-later, page 4 | 399 | Partly | Starts mid-content; text cut at boundary |
+| 7 | fixed | LGPL-2.0-only, page 4 | 398 | Mostly | Clause 4 complete; clause 5 begins at boundary |
+| 8 | fixed | SPL-1.0, page 12 | 399 | Mostly | Legal terms; no heading |
+| 9 | fixed | SSPL-1.0, page 35 | 396 | Yes | Section 14 is coherent |
+| 10 | fixed | _licenses/epl-1.0.txt, page 4 | 398 | Partly | Ends with incomplete phrase |
+
+- The chunk that holds the answer to my question 1 ("What are the conditions of the Apache-2.0 licence?"): structure chunk 21544 (page 3), fixed chunks 37335 and 37336. I would rather show the model the structure chunk because all four conditions are together.
+- I chose the structure strategy because the Apache-2.0 answer is together in one 354-token chunk, while fixed splits it across two chunks.
+- Chunk size: 400 tokens, because it provides enough context while keeping chunks manageable.
+
+### One thing that went wrong today, and how I fixed it
+
+The random spot checks did not include the Apache-2.0 document. I inspected the ChunkRepository sampling query and used a direct database query to locate the Apache-2.0 chunks for both strategies.

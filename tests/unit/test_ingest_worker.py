@@ -278,6 +278,11 @@ async def test_process_extraction_failure_updates_metadata_and_commits(tmp_path)
         record={"path": str(doc_path), "url": "https://x.test/1.txt", "source": "x"},
     )
     ctx = {
+        "settings": SimpleNamespace(
+            chunk_strategy="structure",
+            chunk_tokens=400,
+            chunk_overlap=60,
+        ),
         "http": None,
         "pace": SimpleNamespace(wait=AsyncMock()),
         "gateway": None,
@@ -290,6 +295,7 @@ async def test_process_extraction_failure_updates_metadata_and_commits(tmp_path)
             "licenselens.workers.ingest.extract_metadata_from_chunks",
             side_effect=ValueError("invalid spdx"),
         ),
+        patch("licenselens.workers.ingest.ChunkRepository.exists", return_value=True),
         pytest.raises(Permanent, match="extract: invalid spdx"),
     ):
         await process(ctx, MockSession(), item)
