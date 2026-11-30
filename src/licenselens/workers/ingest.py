@@ -20,8 +20,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from licenselens.db.chunks import ChunkRepository
 from licenselens.db.models import Document, IngestItem
 from licenselens.db.repository import DocumentRepository
+from licenselens.ingest.chunk import chunk_pages
 from licenselens.ingest.fetch import RETRYABLE, HostGate, Robots, Source, fetch_one
 from licenselens.ingest.parse import ParseError, parse_file
 from licenselens.ingest.store import document_id, save_document, save_failure
@@ -120,7 +122,7 @@ async def get_file(
 
 
 async def process(ctx: dict, session: AsyncSession, item: IngestItem) -> tuple[str, int]:
-    """Do the work for one item. Returns (status, pages). Raises to ask for a retry."""
+    """Parse, extract metadata, and create chunks for one document."""
     record = dict(item.record)
     with tempfile.TemporaryDirectory() as folder:
         path = await get_file(record, Path(folder), ctx["http"])
@@ -145,71 +147,105 @@ async def process(ctx: dict, session: AsyncSession, item: IngestItem) -> tuple[s
                 .where(Document.external_id == doc_id)
             )
             status = "done"
+
     pages = int(document.metadata_.get("pages", 0))
     task = ctx.get("extract")
     note = document.metadata_.get("extract") or {}
+    chunks = ChunkRepository(session)
+    problem = ""
+    extracted = False
+
+    # Step 1: Extract metadata using the existing project implementation.
     if task and (note.get("prompt") != task["version"] or "error" in note):
         await ctx["pace"].wait()
         text = combine_document_text(document)
+
         if not text.strip():
             repo = DocumentRepository(session)
-            await repo.update_metadata(
+            document = await repo.update_metadata(
                 document.external_id,
                 {"extract": {"prompt": task["version"], "skipped": "no_text"}},
             )
-            return status, pages
-
-        record_attempt = None
-        recorder = ctx.get("recorder")
-        if recorder is not None:
-            record_attempt = recorder.callback(
-                purpose="extract",
-                prompt_version=task["version"],
-            )
-
-        if task.get("schema") and task["schema"] is not DocMeta:
-            schema = task["schema"]
-            messages = [
-                {"role": "system", "content": task["prompt"]},
-                {"role": "user", "content": f"<document>\n{text.strip()}\n</document>"},
-            ]
-            response = await ctx["gateway"].complete(messages)
-            try:
-                data = parse_json(response.text)
-                record_obj = schema.model_validate(data)
-            except Exception as error:
-                repo = DocumentRepository(session)
-                await repo.update_metadata(
-                    document.external_id,
-                    {"extract": {"prompt": task["version"], "error": str(error)[:200]}},
-                )
-                await session.commit()
-                raise Permanent(f"extract: {str(error)[:200]}") from error
-            extracted_data = record_obj.model_dump(mode="json")
         else:
-            try:
-                metadata, _response = await extract_metadata_from_chunks(
-                    gateway=ctx["gateway"],
-                    prompt=task["prompt"],
-                    version=task["version"],
-                    document_text=text,
-                    on_attempt=record_attempt,
-                    max_chars=task.get("chars", DEFAULT_EXTRACTION_CHUNK_CHARS),
+            record_attempt = None
+            recorder = ctx.get("recorder")
+            if recorder is not None:
+                record_attempt = recorder.callback(
+                    purpose="extract",
+                    prompt_version=task["version"],
                 )
-            except (LLMOutputTruncatedError, ValidationError, ValueError) as error:
-                repo = DocumentRepository(session)
-                await repo.update_metadata(
-                    document.external_id,
-                    {"extract": {"prompt": task["version"], "error": str(error)[:200]}},
-                )
-                await session.commit()
-                raise Permanent(f"extract: {str(error)[:200]}") from error
-            extracted_data = metadata.model_dump(mode="json")
 
-        extracted_data["extract"] = {"prompt": task["version"]}
-        repo = DocumentRepository(session)
-        await repo.update_metadata(document.external_id, extracted_data)
+            if task.get("schema") and task["schema"] is not DocMeta:
+                schema = task["schema"]
+                messages = [
+                    {"role": "system", "content": task["prompt"]},
+                    {"role": "user", "content": f"<document>\n{text.strip()}\n</document>"},
+                ]
+                response = await ctx["gateway"].complete(messages)
+                raw_text = getattr(response, "text", None) or getattr(response, "content", "")
+                try:
+                    data = parse_json(raw_text)
+                    record_obj = schema.model_validate(data)
+                except Exception as error:
+                    problem = f"extract: {str(error)[:200]}"
+                    repo = DocumentRepository(session)
+                    document = await repo.update_metadata(
+                        document.external_id,
+                        {"extract": {"prompt": task["version"], "error": str(error)[:200]}},
+                    )
+                else:
+                    extracted_data = record_obj.model_dump(mode="json")
+                    extracted_data["extract"] = {"prompt": task["version"]}
+                    repo = DocumentRepository(session)
+                    document = await repo.update_metadata(document.external_id, extracted_data)
+                    extracted = True
+            else:
+                try:
+                    metadata, _response = await extract_metadata_from_chunks(
+                        gateway=ctx["gateway"],
+                        prompt=task["prompt"],
+                        version=task["version"],
+                        document_text=text,
+                        on_attempt=record_attempt,
+                        max_chars=task.get("chars", DEFAULT_EXTRACTION_CHUNK_CHARS),
+                    )
+                except (LLMOutputTruncatedError, ValidationError, ValueError) as error:
+                    problem = f"extract: {str(error)[:200]}"
+                    repo = DocumentRepository(session)
+                    document = await repo.update_metadata(
+                        document.external_id,
+                        {"extract": {"prompt": task["version"], "error": str(error)[:200]}},
+                    )
+                else:
+                    extracted_data = metadata.model_dump(mode="json")
+                    extracted_data["extract"] = {"prompt": task["version"]}
+                    repo = DocumentRepository(session)
+                    document = await repo.update_metadata(document.external_id, extracted_data)
+                    extracted = True
+
         status = "done"
+
+    # Step 2: Create chunks if this strategy has not been applied yet.
+    settings = ctx["settings"]
+    if not await chunks.exists(document.id, settings.chunk_strategy):
+        pieces = chunk_pages(
+            await chunks.pages(document.id),
+            settings.chunk_strategy,
+            settings.chunk_tokens,
+            settings.chunk_overlap,
+        )
+        await chunks.replace(document, settings.chunk_strategy, pieces)
+        status = "done"
+
+    # Step 3: Copy successfully extracted metadata onto the chunks.
+    if extracted:
+        await chunks.refresh_metadata(document)
+
+    # Preserve chunks and extraction-error metadata before marking extraction failed.
+    if problem:
+        await session.commit()
+        raise Permanent(problem)
+
     return status, pages
 
 
