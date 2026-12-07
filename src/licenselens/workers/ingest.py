@@ -24,6 +24,7 @@ from licenselens.db.chunks import ChunkRepository
 from licenselens.db.models import Document, IngestItem
 from licenselens.db.repository import DocumentRepository
 from licenselens.ingest.chunk import chunk_pages
+from licenselens.ingest.embed import EmbeddingError, embed_chunks
 from licenselens.ingest.fetch import RETRYABLE, HostGate, Robots, Source, fetch_one
 from licenselens.ingest.parse import ParseError, parse_file
 from licenselens.ingest.store import document_id, save_document, save_failure
@@ -240,6 +241,23 @@ async def process(ctx: dict, session: AsyncSession, item: IngestItem) -> tuple[s
     # Step 3: Copy successfully extracted metadata onto the chunks.
     if extracted:
         await chunks.refresh_metadata(document)
+        # Step 4: Embed this document's chunks.
+    embedder = ctx.get("embedder")
+    if embedder:
+        try:
+            made = await embed_chunks(
+                session,
+                embedder,
+                settings.chunk_strategy,
+                batch=settings.embed_batch,
+                pace=ctx.get("embed_pace"),
+                document_id=document.id,
+            )
+        except EmbeddingError as error:
+            if error.status in (400, 401, 403, 404):
+                raise Permanent(f"embed: {error}") from error
+            raise  # 429, 5xx, network: retry through the queue
+        status = "done" if made["embedded"] else status
 
     # Preserve chunks and extraction-error metadata before marking extraction failed.
     if problem:

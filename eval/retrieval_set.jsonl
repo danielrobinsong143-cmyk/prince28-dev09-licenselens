@@ -1,0 +1,11 @@
+
+{"q": "What are the conditions of the Apache-2.0 licence?", "expect": [{"doc": "apache-2.0", "page": 3}]}
+{"q": "What is the difference between GPL-2.0-only and GPL-2.0-or-later?", "expect": [{"doc": "GPL-2.0-only", "page": 13}, {"doc": "GPL-2.0-or-later", "page": 13}]}
+{"q": "What does the AGPL require for software used over a network?", "expect": [{"doc": "agpl-3.0", "page": 11}]}
+{"q": "Our closed-source SaaS uses packages under MIT, BSD-3-Clause, LGPL-2.1, MPL-2.0 and one AGPL-3.0 library. Which are fine, which add obligations, and which is a blocker?", "expect": [{"doc": "agpl-3.0", "page": 11}]}
+{"q": "Compare MIT and Apache-2.0 for a startup's own open-source SDK.", "expect": [{"doc": "mit.txt", "page": 1}, {"doc": "apache-2.0", "page": 3}]}
+{"q": "Will our investor accept our licence report?", "expect": []}
+{"q": "Can I use an MIT-licensed library in my closed-source commercial application?", "expect": [{"doc": "mit.txt", "page": 1}]}
+{"q": "What copyright and licence notices must we preserve when using Apache-2.0 dependencies?", "expect": [{"doc": "apache-2.0", "page": 3}]}
+{"q": "If a dependency offers MIT OR Apache-2.0, can we choose either licence?", "expect": [{"doc": "apache-2.0", "page": 1}, {"doc": "mit.txt", "page": 1}]}
+{"q": "What should we check before distributing software that contains LGPL-licensed libraries?", "expect": [{"doc": "lgpl-3.0", "page": 2}]}

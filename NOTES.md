@@ -902,3 +902,26 @@ Spot checks (5 per strategy, seed 11). For each: could it answer a question on i
 ### One thing that went wrong today, and how I fixed it
 
 The random spot checks did not include the Apache-2.0 document. I inspected the ChunkRepository sampling query and used a direct database query to locate the Apache-2.0 chunks for both strategies.
+
+## D12 · Embeddings and vector cache
+
+### Embedding cache design and cache-hit behavior
+- **Schema (`embedding_cache`)**: Defined in `src/licenselens/db/models.py` (`EmbeddingCache`) and migration `migrations/versions/6b87474a9dd4_add_embedding_cache.py` with composite primary key `(sha256, model, dims)` and `vector` (`ARRAY(REAL)`).
+- **Content-addressed deduplication**: Only non-parent chunks (`Chunk.kind != "parent"`) are embedded, grouped by `Chunk.sha256`. Across the 17,327 `structure` chunks (which include 1,287 exact-duplicate text hashes), this reduces the corpus to **16,040** unique texts to embed.
+- **Model/dimension isolation**: Because `(model, dims)` are part of the primary key, vectors from different embedding models or Matryoshka truncation sizes (e.g., 768 vs. 256) never collide or mix.
+- **Cache-hit & crash-resume behavior**:
+  - `missing()` selects distinct `(sha256, text)` pairs not yet in `embedding_cache` for the active `(model, dims)`.
+  - `embed_chunks()` paces requests with `TokenPace(embed_tpm)` and commits each batch (`embed_batch = 16`) immediately using `INSERT ... ON CONFLICT DO NOTHING`.
+  - Re-running `scripts/embed_corpus.py` or re-ingesting an already-cached document skips all cached hashes (`embedded = 0`) with zero API requests.
+- **Worker integration**:
+  - `src/licenselens/workers/main.py` initializes `ctx["embedder"] = build_embedder(settings)` (`EMBED_API_KEY` or `GEMINI_API_KEY`) and `ctx["embed_pace"] = TokenPace(settings.embed_tpm)` on startup.
+  - `src/licenselens/workers/ingest.py` (`process()` Step 4) calls `embed_chunks(..., document_id=document.id)` after chunking and metadata refresh. Non-retryable client errors (`400`, `401`, `403`, `404`) raise `Permanent`, while `429`, `5xx`, and network errors propagate for ARQ queue retry.
+
+### Corpus embedding progress (paused on HTTP 429)
+- **Model / dimensions**: `gemini-embedding-001` @ `768` dims (`structure` strategy).
+- **Completed**: **14,192 / 16,040** vectors cached in `embedding_cache`.
+- **Remaining**: **1,848** vectors.
+- **Status**: Temporarily paused due to Gemini Embedding API `HTTP 429` quota limits. Because each batch is committed on completion, all 14,192 cached vectors are preserved and only the remaining 1,848 unique texts will be sent when quota resets.
+
+### Model comparison status
+- **Pending**: Model evaluation/comparison via `scripts/compare_embeddings.py` against `eval/retrieval_set.jsonl` is pending until the remaining 1,848 corpus vectors are completed.
