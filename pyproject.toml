@@ -38,6 +38,9 @@ dev = [
     "pytest-cov>=7.1.0",
     "ruff>=0.17.5",
 ]
+local = [
+    "fastembed>=0.9.1",
+]
 
 [tool.ruff]
 extend-exclude = ["migrations/versions"]

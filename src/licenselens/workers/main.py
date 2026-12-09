@@ -12,6 +12,7 @@ from arq.worker import Worker
 from licenselens.config import Settings, get_settings
 from licenselens.db.ingest_jobs import IngestRepository
 from licenselens.db.session import make_engine, make_sessionmaker
+from licenselens.ingest.embed import TokenPace, build_embedder
 from licenselens.ingest.fetch import make_client
 from licenselens.llm.doc_meta import DocMeta
 from licenselens.llm.gateway import create_gateway
@@ -51,6 +52,10 @@ async def startup(ctx: dict) -> None:
     ctx["gateway"] = create_gateway(settings, timeout=12.0, max_retries=0)
     ctx["http"] = make_client(2)
     ctx["pace"] = Pace(settings.ingest_rpm)
+    ctx["embedder"] = build_embedder(settings)
+    ctx["embed_pace"] = TokenPace(settings.embed_tpm)
+    if ctx["embedder"] is None:
+        logger.warning("no embedding key: documents are chunked, not embedded")
     ctx["extract"] = None
     if _has_provider(ctx["gateway"], settings):
         try:
@@ -84,6 +89,8 @@ async def startup(ctx: dict) -> None:
 
 async def shutdown(ctx: dict) -> None:
     await ctx["http"].aclose()
+    if hasattr(ctx.get("embedder"), "aclose"):
+        await ctx["embedder"].aclose()
     await ctx["engine"].dispose()
 
 

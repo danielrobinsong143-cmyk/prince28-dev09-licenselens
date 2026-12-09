@@ -902,3 +902,67 @@ Spot checks (5 per strategy, seed 11). For each: could it answer a question on i
 ### One thing that went wrong today, and how I fixed it
 
 The random spot checks did not include the Apache-2.0 document. I inspected the ChunkRepository sampling query and used a direct database query to locate the Apache-2.0 chunks for both strategies.
+
+## D12 · Embeddings and vector cache
+
+### Embedding cache design and cache-hit behavior
+- **Schema (`embedding_cache`)**: Defined in `src/licenselens/db/models.py` (`EmbeddingCache`) and migration `migrations/versions/6b87474a9dd4_add_embedding_cache.py` with composite primary key `(sha256, model, dims)` and `vector` (`ARRAY(REAL)`).
+- **Content-addressed deduplication**: Only non-parent chunks (`Chunk.kind != "parent"`) are embedded, grouped by `Chunk.sha256`. Across the 17,327 `structure` chunks (which include 1,287 exact-duplicate text hashes), this reduces the corpus to **16,040** unique texts to embed.
+- **Model/dimension isolation**: Because `(model, dims)` are part of the primary key, vectors from different embedding models or Matryoshka truncation sizes (e.g., 768 vs. 256) never collide or mix.
+- **Cache-hit & crash-resume behavior**:
+  - `missing()` selects distinct `(sha256, text)` pairs not yet in `embedding_cache` for the active `(model, dims)`.
+  - `embed_chunks()` paces requests with `TokenPace(embed_tpm)` and commits each batch (`embed_batch = 16`) immediately using `INSERT ... ON CONFLICT DO NOTHING`.
+  - Re-running `scripts/embed_corpus.py` or re-ingesting an already-cached document skips all cached hashes (`embedded = 0`) with zero API requests.
+- **Worker integration**:
+  - `src/licenselens/workers/main.py` initializes `ctx["embedder"] = build_embedder(settings)` (`EMBED_API_KEY` or `GEMINI_API_KEY`) and `ctx["embed_pace"] = TokenPace(settings.embed_tpm)` on startup.
+  - `src/licenselens/workers/ingest.py` (`process()` Step 4) calls `embed_chunks(..., document_id=document.id)` after chunking and metadata refresh. Non-retryable client errors (`400`, `401`, `403`, `404`) raise `Permanent`, while `429`, `5xx`, and network errors propagate for ARQ queue retry.
+
+### Corpus embedding progress
+- **Gemini embedding model (`gemini-embedding-001` @ `768` dims, `structure` strategy)**: **16,040 / 16,040** unique chunk vectors cached in `embedding_cache`.
+- **Local BGE model (`local:BAAI/bge-small-en-v1.5` @ `384` dims, `structure` strategy)**: **16,040 / 16,040** unique chunk vectors cached in `embedding_cache`.
+- **Remaining**: **0** corpus chunk embeddings remaining.
+- **Status**: Both embedding runs completed successfully; incremental batch commits (`embed_batch = 16` / `256`) resumed cleanly from earlier cached batches without re-embedding existing hashes.
+
+### Model comparison status
+- **Complete**: Both `gemini-embedding-001 @ 768` and `local:BAAI/bge-small-en-v1.5 @ 384` have all **16,040 / 16,040** unique chunk vectors cached in `embedding_cache`, and the corrected 10-question evaluation comparison (`scripts/compare_embeddings.py` against `eval/retrieval_set.jsonl`) is complete.
+- **Selected candidate**: `gemini-embedding-001 @ 768` (primary candidate); `BAAI/bge-small-en-v1.5 @ 384` (local lower-storage, lower-latency alternative).
+- **Readiness**: Day 12 retrieval accuracy (`44%` Hit@5 for `gemini-embedding-001 @ 768`, `22%` Hit@5 for `BAAI/bge-small-en-v1.5 @ 384`) is not yet production-ready.
+
+## D12 · Embedding models compared
+
+<!-- embeddings:start -->
+| Model @ size | Hit@5 | MRR | Vectors | MB | ms per question | Best score: answerable (median) | unanswerable (max) |
+|---|---|---|---|---|---|---|---|
+| gemini-embedding-001 @ 768 | 44% | 0.46 | 17,327 | 53.2 | 268 | 0.75 | 0.63 |
+| local:BAAI/bge-small-en-v1.5 @ 384 | 22% | 0.20 | 17,327 | 26.6 | 142 | 0.76 | 0.75 |
+
+Rank of the first right chunk for every question (- = not in the top 20):
+
+| # | Question | gemini-embedding-001 @ 768 | local:BAAI/bge-small-en-v1.5 @ 384 |
+|---|---|---|---|
+| 1 | What are the conditions of the Apache-2.0 licence? | - | - |
+| 2 | What is the difference between GPL-2.0-only and GPL-2.0-or-later? | 1 | 2 |
+| 3 | What does the AGPL require for software used over a network? | - | - |
+| 4 | Our closed-source SaaS uses packages under MIT, BSD-3-Clause, LGPL-2.1 | - | - |
+| 5 | Compare MIT and Apache-2.0 for a startup's own open-source SDK. | 1 | 13 |
+| 6 | Can I use an MIT-licensed library in my closed-source commercial appli | 1 | - |
+| 7 | What copyright and licence notices must we preserve when using Apache- | 1 | 1 |
+| 8 | If a dependency offers MIT OR Apache-2.0, can we choose either licence | 11 | 16 |
+| 9 | What should we check before distributing software that contains LGPL-l | - | 6 |
+<!-- embeddings:end -->
+
+### D12 · My decision
+
+After completing all 16,040 corpus vectors for both models and re-running the comparison against the source-verified `eval/retrieval_set.jsonl` labels:
+
+- **Primary candidate:** Select **`gemini-embedding-001 @ 768`** as the primary retrieval embedding candidate.
+- **Lower-footprint alternative:** Keep **`local:BAAI/bge-small-en-v1.5 @ 384`** as the lower-storage, lower-latency local CPU alternative when offline execution or zero API quota dependency is needed.
+- **Effect of corrected evaluation labels:** Fixing the off-by-one `GPL-2.0` page expectation (`p.13` -> `p.14`) and adding source-verified `spdx-licences/*.json` and `_licenses/*.txt` locations improved measured performance for both models:
+  - `gemini-embedding-001 @ 768`: **11% Hit@5 / 0.13 MRR** -> **44% Hit@5 / 0.46 MRR**
+  - `local:BAAI/bge-small-en-v1.5 @ 384`: **0% Hit@5 / 0.01 MRR** -> **22% Hit@5 / 0.20 MRR**
+- **Metric trade-offs (17,327 structure chunks, 16,040 unique texts):**
+  - **Retrieval quality:** `gemini-embedding-001 @ 768` delivers **2x higher Hit@5** (`44%` vs. `22%`) and **2.3x higher MRR** (`0.46` vs. `0.20`), placing 4 of 9 answerable questions at Rank #1 (Q2, Q5, Q6, Q7) compared to 2 in top 5 for BGE (Q7 at #1, Q2 at #2).
+  - **Storage:** `local:BAAI/bge-small-en-v1.5 @ 384` uses half the vector storage (**26.6 MB** vs. **53.2 MB**).
+  - **Query latency & quota:** `local:BAAI/bge-small-en-v1.5 @ 384` is faster per query (**142 ms** vs. **268 ms**, no network/API quota dependency), whereas `gemini-embedding-001 @ 768` incurs API latency and rate-limit exposure.
+- **Score separation & threshold caveat:** On this run, `gemini-embedding-001 @ 768` showed a `0.12` gap between answerable median (`0.75`) and unanswerable max (`0.63`), compared to `0.01` for `local:BAAI/bge-small-en-v1.5 @ 384` (`0.76` vs. `0.75`). However, **no production similarity threshold can be claimed or calibrated from only 10 evaluation questions** (9 answerable, 1 unanswerable); a larger negative/boundary evaluation set is required before setting cutoff thresholds.
+- **Readiness assessment:** **44% Hit@5 is not yet production-ready.** Dense retrieval alone still misses 5 of 9 answerable questions in top 5 (with Q1, Q3, Q4, and Q9 outside top 20 for Gemini) due to raw JSON/HTML boilerplate (`spdx-licences/*.json`), multi-language `i18n` files, and cross-license synthesis queries. Hybrid retrieval (pgvector + keyword search), metadata filtering, and corpus noise reduction in Days 13-15 are required next.

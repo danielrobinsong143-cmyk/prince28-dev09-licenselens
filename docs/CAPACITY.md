@@ -55,3 +55,20 @@ Assumptions: 4 characters per token, 400-token chunks, 768-dimension embeddings 
    The number of documents, tokens, chunks, and storage requirements will increase approximately 10 times if the document mix stays similar.
 
    Embedding costs will also increase approximately 10 times. I will need to monitor storage, processing time, and cost as the corpus grows.
+
+## Vectors (Day 12)
+
+<!-- vectors:start -->
+Measured today: 17,327 chunks from 819 files = 21.2 chunks per file, 5,163,702 tokens.
+
+| | Today | Full target (2,000 files) |
+|---|---|---|
+| Chunks | 17,327 | 42,313 |
+| Vectors at 768 numbers | 53.2 MB | 130.0 MB |
+| The same at 3072 numbers | 212.9 MB | 519.9 MB |
+| The same at 256 numbers | 17.7 MB | 43.3 MB |
+| Embedding everything once, list price | Rs 73.58 | Rs 179.69 |
+
+Rule: memory = chunks x numbers per vector x 4 bytes. Allow the same again for the index.
+For 1,000,000 chunks at 768 numbers: 3.1 GB of vectors.
+<!-- vectors:end -->
