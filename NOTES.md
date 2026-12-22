@@ -1007,3 +1007,14 @@ Planning Time: 0.095 ms
 Execution Time: 0.313 ms
 ```
 <!-- index:end -->
+
+### D13 · Production search latency
+
+- Endpoint: GET /v1/search
+- Query: Apache-2.0 licence conditions
+- Requests: 5
+- Results returned: 5 per request
+- Latencies (ms): 601.33, 93.25, 86.39, 91.73, 81.99
+- Median latency: 91.73 ms
+- Observed maximum (5 samples): 601.33 ms
+- First request was substantially slower than subsequent requests.
