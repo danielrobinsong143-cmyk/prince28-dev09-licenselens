@@ -227,12 +227,18 @@ async def test_the_job_cuts_chunks_even_when_extraction_fails_and_updates_them_l
 
 async def test_the_job_embeds_new_chunks_once_and_retries_when_the_provider_is_busy(world):
     ctx, llm = world["ctx"], world["llm"]
-    ctx["embedder"] = FakeEmbedder()
+    ctx["embedder"] = FakeEmbedder(dims=768)
     _, (first,) = await world["queue"](world["record"]("fees.md"))
     llm.script = [GOOD]
     assert await ingest_document(ctx, first) == "done"
     vectors = await world["count"](EmbeddingCache)
     assert vectors == await world["count"](Chunk) >= 1
+    async with ctx["sessionmaker"]() as session:
+        indexed = await session.scalar(
+            select(func.count()).select_from(Chunk).where(Chunk.embedding.is_not(None))
+        )
+
+    assert indexed == await world["count"](Chunk)
 
     _, (again,) = await world["queue"](world["record"]("fees.md"))
     assert await ingest_document(ctx, again) == "skipped"
@@ -242,7 +248,7 @@ async def test_the_job_embeds_new_chunks_once_and_retries_when_the_provider_is_b
         async def embed(self, texts, *, query=False):
             raise EmbeddingError("HTTP 429: quota", 429)
 
-    ctx["embedder"] = Busy(model="another-model")
+    ctx["embedder"] = Busy(model="another-model", dims=768)
     _, (third,) = await world["queue"](world["record"]("fees.md"))
     with pytest.raises(Retry):
         await ingest_document(ctx, third)

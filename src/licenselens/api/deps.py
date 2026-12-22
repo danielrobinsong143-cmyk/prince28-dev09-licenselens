@@ -13,6 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from licenselens.config import Settings
 from licenselens.db.ingest_jobs import IngestRepository
 from licenselens.db.repository import DocumentRepository
+from licenselens.ingest.embed import Embedder
+from licenselens.retrieval.retriever import Retriever
 from licenselens.workers.queue import Queue
 
 
@@ -24,6 +26,31 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
     """One session per request, closed automatically afterwards."""
     async with request.app.state.sessionmaker() as session:
         yield session
+
+
+def get_embedder(request: Request) -> Embedder:
+    """The embedder created once when the application starts."""
+    embedder = request.app.state.embedder
+    if embedder is None:
+        raise HTTPException(
+            status_code=503,
+            detail="No embedding model is configured: set GEMINI_API_KEY.",
+        )
+    return embedder
+
+
+async def get_retriever(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    embedder: Annotated[Embedder, Depends(get_embedder)],
+) -> Retriever:
+    """Build a request-scoped retriever using the shared query-vector cache."""
+    return Retriever(
+        session,
+        embedder,
+        request.app.state.settings,
+        request.app.state.query_vectors,
+    )
 
 
 async def get_repo(
@@ -95,3 +122,4 @@ DbCheckDep = Annotated[bool, Depends(check_db)]
 IngestRepoDep = Annotated[IngestRepository, Depends(get_ingest_repo)]
 QueueDep = Annotated[Queue, Depends(get_queue)]
 ManifestDep = Annotated[list[dict], Depends(get_manifest)]
+RetrieverDep = Annotated[Retriever, Depends(get_retriever)]
