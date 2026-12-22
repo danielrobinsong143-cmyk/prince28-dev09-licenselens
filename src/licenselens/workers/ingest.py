@@ -37,6 +37,7 @@ from licenselens.llm.extract import (
     parse_json,
 )
 from licenselens.llm.gateway import CircuitOpenError, ProviderRateLimitedError
+from licenselens.retrieval.vector import index_embeddings
 
 logger = logging.getLogger("licenselens.worker")
 GITHUB_BLOB = re.compile(r"^https://github\.com/([^/]+/[^/]+)/blob/[^/]+/(.+)$")
@@ -257,7 +258,23 @@ async def process(ctx: dict, session: AsyncSession, item: IngestItem) -> tuple[s
             if error.status in (400, 401, 403, 404):
                 raise Permanent(f"embed: {error}") from error
             raise  # 429, 5xx, network: retry through the queue
-        status = "done" if made["embedded"] else status
+
+        indexed = await index_embeddings(
+            session,
+            embedder.model,
+            embedder.dims,
+            settings.chunk_strategy,
+            document.id,
+        )
+
+        logger.info(
+            "document %s: embedded=%s indexed=%s",
+            document.id,
+            made["embedded"],
+            indexed,
+        )
+
+        status = "done" if made["embedded"] or indexed else status
 
     # Preserve chunks and extraction-error metadata before marking extraction failed.
     if problem:

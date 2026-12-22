@@ -7,9 +7,11 @@ from licenselens.api.deps import (
     get_manifest,
     get_queue,
     get_repo,
+    get_retriever,
 )
 from licenselens.api.main import create_app
 from licenselens.config import Settings
+from tests.unit.helpers import hit
 
 
 class FakeRepository:
@@ -207,6 +209,36 @@ MANIFEST = [
 ]
 
 
+class FakeRetriever:
+    """Returns test hits and remembers each search request."""
+
+    def __init__(self):
+        self.hits = [
+            hit(1, "Path parameters are declared with curly braces in the path."),
+            hit(2, "Query parameters are the function parameters that are not in the path."),
+        ]
+        self.seen: list[dict] = []
+        self.error: Exception | None = None
+        self.settings = Settings(
+            app_env="ci",
+            database_url="postgresql://localhost:5432/testdb",
+            _env_file=None,
+        )
+
+    async def search(self, query, *, k=5, filters=None, **options):
+        self.seen.append(
+            {
+                "query": query,
+                "k": k,
+                "filters": filters or {},
+                **options,
+            }
+        )
+        if self.error:
+            raise self.error
+        return self.hits[:k]
+
+
 @pytest.fixture
 def fake_repo():
     return FakeRepository()
@@ -238,7 +270,7 @@ def settings():
 
 
 @pytest.fixture
-def client(settings, fake_repo, queue, ingest_repo, manifest):
+def client(settings, fake_repo, queue, ingest_repo, manifest, retriever):
     app = create_app(settings)
 
     app.dependency_overrides[get_repo] = lambda: fake_repo
@@ -246,8 +278,14 @@ def client(settings, fake_repo, queue, ingest_repo, manifest):
     app.dependency_overrides[get_queue] = lambda: queue
     app.dependency_overrides[get_ingest_repo] = lambda: ingest_repo
     app.dependency_overrides[get_manifest] = lambda: manifest
+    app.dependency_overrides[get_retriever] = lambda: retriever
 
     with TestClient(app) as test_client:
         yield test_client
 
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def retriever():
+    return FakeRetriever()

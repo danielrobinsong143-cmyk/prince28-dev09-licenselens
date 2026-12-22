@@ -8,9 +8,10 @@ from fastapi import APIRouter, FastAPI
 
 from licenselens.api.errors import register_error_handlers
 from licenselens.api.middleware import request_context
-from licenselens.api.routes import chat, documents, health, ingest
+from licenselens.api.routes import chat, documents, health, ingest, search
 from licenselens.config import Settings, get_settings
 from licenselens.db.session import make_engine, make_sessionmaker
+from licenselens.ingest.embed import build_embedder
 from licenselens.llm.gateway import create_gateway
 from licenselens.llm.recorder import LLMCallRecorder
 from licenselens.logging_setup import setup_logging
@@ -51,6 +52,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if asyncio.iscoroutine(res):
                     await res
 
+            embedder = getattr(app.state, "embedder", None)
+            if embedder is not None and hasattr(embedder, "aclose"):
+                await embedder.aclose()
+
             await engine.dispose()
 
     app = FastAPI(
@@ -68,6 +73,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.llm_gateway = create_gateway(settings)
 
+    # Shared embedding model and question-vector cache for search.
+    app.state.embedder = build_embedder(settings)
+    app.state.query_vectors = {}
+
     app.middleware("http")(request_context)
     register_error_handlers(app)
 
@@ -75,6 +84,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     v1.include_router(documents.router)
     v1.include_router(chat.router)
     v1.include_router(ingest.router)
+    v1.include_router(search.router)
 
     app.include_router(health.router)
     app.include_router(v1)
